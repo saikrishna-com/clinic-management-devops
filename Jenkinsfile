@@ -2,13 +2,15 @@ pipeline {
     agent any
 
     options {
+        skipDefaultCheckout(true)
         disableConcurrentBuilds()
         buildDiscarder(logRotator(numToKeepStr: '10'))
+        timestamps()
     }
 
     environment {
-        API_IMAGE = "clinic-management-api:${BUILD_NUMBER}"
-        WEB_IMAGE = "clinic-management-web:${BUILD_NUMBER}"
+        API_IMAGE = "clinic-management-api:ci-${BUILD_NUMBER}"
+        WEB_IMAGE = "clinic-management-web:ci-${BUILD_NUMBER}"
     }
 
     stages {
@@ -25,9 +27,12 @@ pipeline {
                       --user "$(id -u):$(id -g)" \
                       -e HOME=/tmp \
                       -v "$WORKSPACE:/workspace" \
-                      -w /workspace/services/api \
+                      -w /workspace \
                       node:22-bookworm-slim \
-                      sh -c "npm ci && npm test"
+                      sh -c '
+                        npm ci --prefix services/api &&
+                        npm --prefix services/api test
+                      '
                 '''
             }
         }
@@ -39,14 +44,17 @@ pipeline {
                       --user "$(id -u):$(id -g)" \
                       -e HOME=/tmp \
                       -v "$WORKSPACE:/workspace" \
-                      -w /workspace/services/web \
+                      -w /workspace \
                       node:22-bookworm-slim \
-                      sh -c "npm ci && npm run build"
+                      sh -c '
+                        npm ci --prefix services/web &&
+                        npm --prefix services/web run build
+                      '
                 '''
             }
         }
 
-        stage('Docker Build') {
+        stage('Docker Image Build') {
             steps {
                 sh '''
                     docker build \
@@ -63,14 +71,14 @@ pipeline {
         stage('Trivy Security Scan') {
             steps {
                 sh '''
+                    echo "Scanning API image..."
                     trivy image \
-                      --scanners vuln \
                       --severity HIGH,CRITICAL \
                       --exit-code 0 \
                       "$API_IMAGE"
 
+                    echo "Scanning frontend image..."
                     trivy image \
-                      --scanners vuln \
                       --severity HIGH,CRITICAL \
                       --exit-code 0 \
                       "$WEB_IMAGE"
@@ -83,8 +91,9 @@ pipeline {
         success {
             echo 'CI pipeline completed successfully.'
         }
+
         failure {
-            echo 'CI pipeline failed. Check the failed stage.'
+            echo 'CI pipeline failed. Check the failed stage in Jenkins.'
         }
     }
 }
