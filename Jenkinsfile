@@ -85,6 +85,40 @@ pipeline {
                 '''
             }
         }
+        stage('Deploy to EC2') {
+            steps {
+                sh '''
+                    set -e
+
+                    echo "Tagging verified API image..."
+                    docker tag "$API_IMAGE" clinic-management-new-api:latest
+
+                    echo "Tagging verified frontend image..."
+                    docker tag "$WEB_IMAGE" clinic-management-new-web:latest
+
+                    echo "Deploying API and frontend..."
+
+                    docker compose \
+                      -p clinic-management-new \
+                      -f /opt/clinic-management-new/docker-compose.yml \
+                      up -d --no-build --force-recreate api web
+
+                    echo "Waiting for API health check..."
+
+                    for i in $(seq 1 30); do
+                        if curl -fsS http://127.0.0.1/api/health; then
+                            echo "Deployment successful."
+                            exit 0
+                        fi
+                        sleep 5
+                    done
+
+                    echo "Deployment health check failed."
+                    exit 1
+                '''
+            }
+        }
+
     }
 
     post {
